@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { branding } from '@/lib/branding';
 import { translations, type Locale } from '@/lib/translations';
+import { ComplaintForm } from '@/components/complaint-form';
 
 export function SupportPortal({
   page,
@@ -139,14 +140,9 @@ export function SupportPortal({
                 : t.trackTitle}
             </h1>
 
-            <div className="notice">
-              <strong>{t.unavailable}</strong>
-              <p>
-                {page === 'submit'
-                  ? t.submitPending
-                  : t.trackPending}
-              </p>
-            </div>
+            {page === 'submit' ? <ComplaintForm locale={locale} /> : (
+              <div className="notice"><strong>{t.unavailable}</strong><p>{t.trackPending}</p></div>
+            )}
           </>
         )}
       </main>

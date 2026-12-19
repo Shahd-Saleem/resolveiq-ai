@@ -1,6 +1,6 @@
 ﻿# ResolveIQ
 
-Phase 1 is a Next.js application shell for Alto Retail customer support and the ResolveIQ employee workspace. It contains no live customer data or integrations.
+ResolveIQ is a Next.js application for Alto Retail customer support and the ResolveIQ employee workspace.
 
 ## Getting started
 
@@ -12,7 +12,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000. On Windows PowerShell, use `Copy-Item .env.example .env.local` instead of `cp` if preferred. Configuration values can remain empty for the Phase 1 preview.
+Open http://localhost:3000. On Windows PowerShell, use `Copy-Item .env.example .env.local` instead of `cp` if preferred. To enable customer submission, configure `N8N_INTAKE_WEBHOOK_URL` and `N8N_CUSTOMER_API_KEY` in `.env.local`.
 
 ## Project structure
 
@@ -25,6 +25,6 @@ Open http://localhost:3000. On Windows PowerShell, use `Copy-Item .env.example .
 
 ## Integration and scope
 
-No webhook requests or authentication are implemented. The employee workspace is an unauthenticated preview and must not be deployed with sensitive data. Customer submission and tracking are placeholders; no API contracts are assumed. The four environment variables in `.env.example` allow webhook endpoints to be changed when migrating n8n hosting. When implemented, webhook calls must stay on the server; admin and response delivery requests require the `X-ResolveIQ-API-Key` header. Never commit credentials. The existing n8n workflows are outside this application and are not modified.
+Customer submissions are sent from the server to the configured intake webhook using `X-ResolveIQ-Customer-Key`. Tracking is not implemented. The employee workspace is an unauthenticated preview and must not be deployed with sensitive data. Webhook endpoints are configurable for migration between n8n deployments; future admin and response delivery requests require the `X-ResolveIQ-API-Key` header. Never commit credentials. The existing n8n workflows are outside this application and are not modified.
 
-Run `npm run lint`, `npm run typecheck`, and `npm run build` to validate changes.
+Run `npm run lint`, `npm run typecheck`, `npm run build`, and `node tests/customer-submit.cjs` to validate changes. The submission tests mock the webhook and do not send complaints.

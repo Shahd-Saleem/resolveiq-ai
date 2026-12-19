@@ -16,7 +16,7 @@ export const translations = {
 
     trackTitle: 'Track a complaint',
     trackDescription:
-      'Check the status of an existing complaint.',
+      'Online complaint tracking is not available yet.',
 
     open: 'Continue',
     footer: 'Powered by',
@@ -49,7 +49,7 @@ export const translations = {
 
     trackTitle: 'متابعة شكوى',
     trackDescription:
-      'تابع حالة شكوى سبق أن قدّمتها.',
+      'متابعة الشكاوى إلكترونياً غير متاحة حالياً.',
 
     open: 'متابعة',
     footer: 'بدعم من',
