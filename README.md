@@ -1,30 +1,31 @@
-﻿# ResolveIQ
+# ResolveIQ
 
-ResolveIQ is a Next.js application for Alto Retail customer support and the ResolveIQ employee workspace.
+ResolveIQ is an AI-assisted customer complaint triage and operational intelligence system built on self-hosted n8n. It handles complaint intake, human-in-the-loop approval, SLA monitoring and escalation, approved response delivery, and recurring-issue analytics across five modular workflows.
 
-## Getting started
+## Technical Stack
 
-Use Node.js 20.9 or later and npm:
+* Orchestration & Runtime: Self-hosted n8n (Community Edition) via Docker and Docker Compose
+* AI / LLM: Google Gemini API
+* Data & Messaging: Google Sheets, Gmail, and Webhook endpoints
+* Configuration & Secrets: Local .env with N8N_ENCRYPTION_KEY (excluded from Git via .gitignore)
 
-```sh
-npm install
-cp .env.example .env.local
-npm run dev
-```
+## Workflows
 
-Open http://localhost:3000. On Windows PowerShell, use `Copy-Item .env.example .env.local` instead of `cp` if preferred. To enable customer submission, configure `N8N_INTAKE_WEBHOOK_URL` and `N8N_CUSTOMER_API_KEY` in `.env.local`.
+| Workflow File | Purpose | Trigger / Flow |
+| :--- | :--- | :--- |
+| `workflows/ResolveIQ.json` | Main intake, classification, routing, and guardrail checks | Webhook / intake entry -> calls ticket review sub-workflow |
+| `workflows/ResolveIQ - Ticket Management & Human Approval.json` | Ticket tracking, approval gate, and review orchestration | Invoked by main workflow -> calls delivery sub-workflow |
+| `workflows/ResolveIQ - Approved Customer Response Delivery.json` | Sends approved responses to customers | Invoked after human approval |
+| `workflows/ResolveIQ - SLA Monitoring & Escalation.json` | Monitors open tickets and flags SLA breaches | Scheduled check (keep disabled during initial tests) |
+| `workflows/ResolveIQ - Recurring Complaint Detection & Business Intelligence.json` | Clusters repeat complaints and summarizes trends | Scheduled analysis (keep disabled during initial tests) |
 
-## Project structure
+## Project Structure
 
-- `src/app`: App Router routes and layouts.
-- `src/components`: customer and workspace UI.
-- `src/lib/branding.ts`: centralized product and organization names.
-- `src/lib/translations.ts`: customer portal translations.
-- `src/lib/server`: server-only integration configuration.
-- `src/lib/validation` and `src/types`: locations for future contracts.
-
-## Integration and scope
-
-Customer submissions are sent from the server to the configured intake webhook using `X-ResolveIQ-Customer-Key`. Tracking is not implemented. The employee workspace is an unauthenticated preview and must not be deployed with sensitive data. Webhook endpoints are configurable for migration between n8n deployments; future admin and response delivery requests require the `X-ResolveIQ-API-Key` header. Never commit credentials. The existing n8n workflows are outside this application and are not modified.
-
-Run `npm run lint`, `npm run typecheck`, `npm run build`, and `node tests/customer-submit.cjs` to validate changes. The submission tests mock the webhook and do not send complaints.
+```text
+resolveiq-ai/
+├── workflows/
+├── docker-compose.yml
+├── .env.example
+├── .gitignore
+├── LICENSE
+└── README.md
