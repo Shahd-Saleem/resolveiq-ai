@@ -1,3 +1,0 @@
-import Link from 'next/link';
-import { branding } from '@/lib/branding';
-export default function Login() { return <main className="login-page"><div className="login-panel"><Link href="/" className="wordmark"><span className="brand-mark" aria-hidden="true">R</span>{branding.product}</Link><h1>Employee sign-in</h1><p className="muted">Authentication is not available yet.</p><div className="notice"><strong>Workspace preview</strong><p>The workspace is currently a navigation and layout preview. It does not contain live customer data.</p></div><Link href="/admin" className="button-primary">View workspace preview</Link><Link href="/" className="back-link">Back to home</Link></div></main>; }

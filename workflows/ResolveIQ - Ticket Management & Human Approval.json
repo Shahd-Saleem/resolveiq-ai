@@ -1,0 +1,1577 @@
+{
+  "name": "ResolveIQ - Ticket Management & Human Approval",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resolveiq-admin-api",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "aca32147-535d-4b6a-a7bf-ad8f000bdd77",
+      "name": "Admin API Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "b8eaa99c-537e-408d-9965-e664c380c237",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OFvVslDRGz0NGFdV",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validates the request body, normalises it and prepares the exact sheet fields to change.\nconst body = ($input.first().json.body) || {};\nconst str = (v) => (v === undefined || v === null ? '' : String(v).trim());\nconst action = str(body.action);\nconst ticketId = str(body.ticket_id);\nconst now = new Date().toISOString();\n\nconst ACTIONS = ['list_tickets', 'get_ticket', 'edit_response', 'approve_response', 'reject_response', 'update_status', 'reassign_department'];\nconst STATUSES = ['New', 'Open', 'In Progress', 'Waiting for Customer', 'Resolved', 'Closed', 'Manual Triage Required', 'Data Review Required'];\n\nconst fail = (code, message) => [{ json: { valid: false, status_code: 400, error_code: code, error_message: message } }];\n\nif (!action) return fail('MISSING_ACTION', 'The \"action\" field is required. Allowed: ' + ACTIONS.join(', '));\nif (!ACTIONS.includes(action)) return fail('UNKNOWN_ACTION', 'Unknown action \"' + action + '\". Allowed: ' + ACTIONS.join(', '));\nif (action !== 'list_tickets') {\n  if (!ticketId) return fail('MISSING_TICKET_ID', 'The \"ticket_id\" field is required for ' + action);\n  if (ticketId.length > 64) return fail('INVALID_TICKET_ID', 'ticket_id is too long');\n}\n\nlet update = {};\nif (action === 'edit_response') {\n  const text = str(body.draft_customer_response);\n  if (!text) return fail('MISSING_RESPONSE', 'draft_customer_response is required and cannot be empty');\n  if (text.length > 5000) return fail('RESPONSE_TOO_LONG', 'draft_customer_response must be 5000 characters or fewer');\n  update = { draft_customer_response: text, approval_status: 'Pending Approval', approved_by: '', approved_at: '' };\n} else if (action === 'approve_response') {\n  const by = str(body.approved_by);\n  if (!by) return fail('MISSING_APPROVER', 'approved_by is required to approve a response');\n  update = { approval_status: 'Approved', approved_by: by, approved_at: now };\n} else if (action === 'reject_response') {\n  update = { approval_status: 'Revision Required', approved_by: '', approved_at: '' };\n} else if (action === 'update_status') {\n  const status = str(body.ticket_status);\n  if (!status) return fail('MISSING_STATUS', 'ticket_status is required. Allowed: ' + STATUSES.join(', '));\n  if (!STATUSES.includes(status)) return fail('INVALID_STATUS', 'Invalid ticket_status \"' + status + '\". Allowed: ' + STATUSES.join(', '));\n  update = { ticket_status: status };\n  if (status === 'Resolved') update.resolved_at = now;\n} else if (action === 'reassign_department') {\n  const dept = str(body.department);\n  if (!dept) return fail('MISSING_DEPARTMENT', 'department is required');\n  if (dept.length > 100) return fail('INVALID_DEPARTMENT', 'department must be 100 characters or fewer');\n  update = { department: dept };\n}\n\nreturn [{ json: { valid: true, action: action, ticket_id: ticketId, update_fields: update } }];"
+      },
+      "id": "cb493401-63ed-491f-809f-ad601e8bcc52",
+      "name": "Validate Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        272,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bd80e5c3-2038-478f-9b21-8f9ab72e5d05",
+      "name": "Is Request Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        496,
+        624
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "list_tickets",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "list_tickets"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "get_ticket",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "get_ticket"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "edit_response",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "edit_response"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "approve_response",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "approve_response"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "reject_response",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reject_response"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "update_status",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "update_status"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 1
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.action }}",
+                    "rightValue": "reassign_department",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "reassign_department"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1962b780-9d5a-46d0-8690-040c8a66cfdf",
+      "name": "Route by Action",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        720,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "options": {}
+      },
+      "id": "bade3415-43b3-400b-8552-9a91d5ae8193",
+      "name": "Read All Tickets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1840,
+        176
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Collapse all sheet rows into one response. Empty items (empty sheet) are ignored.\nconst tickets = $input.all().map((i) => i.json).filter((r) => r && r.ticket_id);\nreturn [{ json: { success: true, action: 'list_tickets', count: tickets.length, tickets: tickets } }];"
+      },
+      "id": "fd99936e-d7f6-4f3e-ae63-411d646c0164",
+      "name": "Format Ticket List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2064,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "34cee2b3-2a9c-475e-a191-4b265aed909c",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2288,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "se1",
+              "name": "status_code",
+              "value": 500,
+              "type": "number"
+            },
+            {
+              "id": "se2",
+              "name": "error_code",
+              "value": "STORAGE_ERROR",
+              "type": "string"
+            },
+            {
+              "id": "se3",
+              "name": "error_message",
+              "value": "The ticket database could not be read or updated. Please try again.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "6f5ddf8e-7cf9-47ca-83a7-e93727cc2c5f",
+      "name": "Mark Storage Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2064,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, error: { code: $json.error_code, message: $json.error_message } } }}",
+        "options": {
+          "responseCode": "={{ $json.status_code }}"
+        }
+      },
+      "id": "db11cfa9-2b24-4a6b-bc7b-2daab4721e69",
+      "name": "Respond Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2288,
+        848
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "ticket_id",
+              "lookupValue": "={{ $('Validate Request').item.json.ticket_id }}"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "id": "80a1432b-9d0e-422a-a955-a686a267122e",
+      "name": "Find Ticket",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        976,
+        496
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ticket_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5753bef4-4176-41fc-b796-32802dfa9493",
+      "name": "Ticket Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1168,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Request').item.json.action }}",
+              "rightValue": "get_ticket",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cca3b303-d8f1-4cf6-bfa3-534402bd0da5",
+      "name": "Is Read-Only (get_ticket)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1392,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { success: true, action: $('Validate Request').item.json.action, ticket: Object.assign({}, $('Find Ticket').item.json, $json) } }}",
+        "options": {}
+      },
+      "id": "7b3cabb1-e704-4e90-ad2a-15202fd85201",
+      "name": "Build Ticket Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2064,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ Object.assign({ ticket_id: $('Validate Request').item.json.ticket_id }, $('Validate Request').item.json.update_fields) }}",
+        "options": {}
+      },
+      "id": "3f6d012c-369f-4452-9a63-e2ab97a1f167",
+      "name": "Prepare Update Row",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1616,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ticket_id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "8d9b6189-1d20-4ce8-acec-cbce8414ee55",
+      "name": "Update Ticket Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1840,
+        544
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "nf1",
+              "name": "status_code",
+              "value": 404,
+              "type": "number"
+            },
+            {
+              "id": "nf2",
+              "name": "error_code",
+              "value": "TICKET_NOT_FOUND",
+              "type": "string"
+            },
+            {
+              "id": "nf3",
+              "name": "error_message",
+              "value": "={{ 'No ticket found with ticket_id ' + $('Validate Request').item.json.ticket_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2865ad85-d549-4315-9e63-23fa34f642ba",
+      "name": "Mark Ticket Not Found",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1536,
+        944
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resolveiq-start-secure-review",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "f290bb51-5c0a-4649-b8c7-b28402e95e10",
+      "name": "Start Secure Review",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        1248
+      ],
+      "webhookId": "8b3a6ba0-1bc5-4ee5-8244-50d2b42ff847",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OFvVslDRGz0NGFdV",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "ticket_id",
+              "lookupValue": "={{ $json.body.ticket_id }}"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "id": "300cf460-3366-4c8c-ada4-22bc86c22332",
+      "name": "Load Secure Review Ticket",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        1984
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const req=$('Normalize Review Input').item.json.body||{}, t=$json; const expiry=Date.parse(String(req.approval_expires_at||'')); if(!req.ticket_id || String(t.ticket_id)!==String(req.ticket_id) || t.approval_status!=='Pending Approval' || String(t.response_sent_at||'').trim() || !Number.isFinite(expiry) || expiry<=Date.now() || expiry>Date.now()+48*3600000 || String(t.approval_expires_at||'')!==String(req.approval_expires_at) || !String(t.approval_response_snapshot||'').trim() || String(t.draft_customer_response||'')!==String(t.approval_response_snapshot) || typeof req.email_html!=='string') return []; return [{json:{ticket_id:String(t.ticket_id),approval_thread_id:'wait:'+String($execution.id),snapshot:String(t.approval_response_snapshot),expiry:String(t.approval_expires_at),customer_email:String(t.customer_email||''),email_html:req.email_html}}];"
+      },
+      "id": "2ebff1c7-efc3-4906-8e69-c3657380815d",
+      "name": "Prepare Secure Review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ticket_id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "e78d6263-84bc-4b55-bcc9-1d830fc15bad",
+      "name": "Record Review Session",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        896,
+        1984
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "shahdsaleem5722@gmail.com",
+        "subject": "={{ '[REVIEW] '+$('Prepare Secure Review').item.json.ticket_id+' — Alto Retail response' }}",
+        "message": "={{ $('Prepare Secure Review').item.json.email_html.replace('</body>', '<div style=\"font-family:Arial,sans-serif;padding:24px;color:#142d30\"><table role=\"presentation\" cellspacing=\"0\" cellpadding=\"0\"><tr><td style=\"background:#147d73;border-radius:5px\"><a href=\"' + $execution.resumeFormUrl.replace(/&/g,'&amp;').replace(/\"/g,'&quot;') + '\" style=\"display:inline-block;padding:13px 20px;color:#fff;text-decoration:none;font-weight:bold\">Review &amp; Send Response</a></td></tr></table><p>Review expires: ' + new Date($('Prepare Secure Review').item.json.expiry).toLocaleString('en-GB',{timeZone:'Asia/Dubai',dateStyle:'medium',timeStyle:'short'}) + ' Dubai time.</p></div></body>') }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "ResolveIQ / Alto Retail"
+        }
+      },
+      "id": "61a0a080-db32-4c4f-8be1-69fc0e16aaa2",
+      "name": "Send Secure Review Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        1984
+      ],
+      "webhookId": "fee6df0a-2f8a-4181-a699-74a9c221def1",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "zkfp2KQGQ2lrmdWh",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "ResolveIQ / Alto Retail — Review response",
+        "formDescription": "={{ (() => { const r = $('Prepare Secure Review').item.json; const e = v => String(v || '').replace(/[&<>\"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c])); return '<p><strong>Ticket:</strong> ' + e(r.ticket_id) + '<br><strong>Intended customer:</strong> ' + e(r.customer_email || 'Not provided') + '<br><strong>Test delivery:</strong> shahdsaleem2004@gmail.com</p><p>Review and edit the response below, then submit to approve it for delivery. Opening this page does not send anything.</p>'; })() }}",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Customer response",
+              "fieldType": "textarea",
+              "defaultValue": "={{ $('Prepare Secure Review').item.json.snapshot }}",
+              "requiredField": true
+            }
+          ]
+        },
+        "limitWaitTime": true,
+        "limitType": "atSpecifiedTime",
+        "maxDateAndTime": "={{ $('Prepare Secure Review').item.json.expiry }}",
+        "options": {
+          "appendAttribution": false,
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Your response was submitted for validation and delivery. Delivery is not yet confirmed."
+            }
+          }
+        }
+      },
+      "id": "96925085-eb45-4aa2-b86a-f769755b973d",
+      "name": "Wait for Secure Review",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.3,
+      "position": [
+        1344,
+        1984
+      ],
+      "webhookId": "b5fe54fe-4fc4-4f3c-97cc-990db0da3e12"
+    },
+    {
+      "parameters": {
+        "jsCode": "const v=$json.body||$json, r=$('Prepare Secure Review').item.json, response=typeof v['Customer response']==='string'?v['Customer response']:''; const expired=Date.now()>=Date.parse(r.expiry); const valid=response.trim().length>0 && response.length<=5000; const norm=s=>s.replace(/\\r\\n?/g,'\\n'); const choice=norm(response)===norm(r.snapshot)?'Send Original Response':'Edit & Send'; return [{json:{ticket_id:r.ticket_id,request_id:r.approval_thread_id,expiry:r.expiry,snapshot:r.snapshot,decision:choice,response,expired,valid}}];"
+      },
+      "id": "17c6d377-1789-48c1-8174-9a48b611a6f9",
+      "name": "Read Secure Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "ticket_id",
+              "lookupValue": "={{ $('Read Secure Decision').item.json.ticket_id }}"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "id": "d682ba96-40d8-4206-bb6b-50052064fb4e",
+      "name": "Reload Secure Review Ticket",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1792,
+        1984
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const d=$('Read Secure Decision').item.json,t=$json;if(String(t.ticket_id)!==d.ticket_id || String(t.approval_status||'')!=='Pending Approval' || String(t.response_sent_at||'').trim() || String(t.approval_thread_id||'')!==d.request_id || String(t.approval_expires_at||'')!==d.expiry || String(t.approval_response_snapshot||'')!==d.snapshot || String(t.draft_customer_response||'')!==d.snapshot) return [];if(d.expired||Date.now()>=Date.parse(d.expiry)) return [{json:{ticket_id:d.ticket_id,approval_status:'Approval Expired',approval_decision:'Expired',deliver:false}}];if(!d.valid)return [{json:{ticket_id:d.ticket_id,approval_status:'Manual Review Required',approval_decision:'Invalid submission',deliver:false}}];const approved=d.decision==='Send Original Response'?d.snapshot:d.response;return [{json:{ticket_id:d.ticket_id,approval_status:'Approved',approval_decision:d.decision,approved_by:'shahdsaleem5722@gmail.com',approved_at:new Date().toISOString(),draft_customer_response:approved,approved_response:approved,expected_response:approved,deliver:true}}];"
+      },
+      "id": "e52a59bf-2dfd-4639-8f1c-e861e9e63cfd",
+      "name": "Validate Secure Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2016,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ticket_id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "1bf8687b-d869-469c-9dc3-a98c519c723a",
+      "name": "Record Secure Approval",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2240,
+        1984
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Validate Secure Decision').item.json.deliver }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "aa7d21e6-a462-40a6-9e66-8cbba4f2dbae",
+      "name": "Secure Approval Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2464,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Signed review link\nThe reviewer link is a signed bearer URL, so anyone with it can view and submit the review until expiry. It does not identify an individual reviewer. A new review session replaces the earlier request marker. Google Sheets operations are not atomic, so concurrent review submissions can race. Never automatically retry an uncertain delivery.",
+        "height": 240,
+        "width": 800,
+        "color": 5
+      },
+      "id": "92dddb3e-61bf-4f77-8be5-3754e483444f",
+      "name": "Note: Signed Review Link",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        560,
+        1424
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "shahdsaleem5722@gmail.com",
+        "subject": "={{ '[ResolveIQ] Review or delivery requires manual attention' }}",
+        "emailType": "text",
+        "message": "A review or delivery step failed. Check the ticket, workflow executions, and sent mailbox before retrying. A message may already have been sent; reconcile uncertain outcomes manually.",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "ResolveIQ"
+        }
+      },
+      "id": "7d385f3d-fdd6-4dbc-b0f9-687fc167d179",
+      "name": "Alert Secure Review Failure",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2912,
+        2512
+      ],
+      "webhookId": "52c05303-85c3-4f4f-95ce-97f31b919003",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "zkfp2KQGQ2lrmdWh",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "ecea17e1-81b3-4ed9-ae36-c7b9dd44d295",
+      "name": "Called by Intake",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -32,
+        1456
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: { body: $json.body || $json } };"
+      },
+      "id": "03a45af4-8dc5-4673-a45b-864ecf52a78a",
+      "name": "Normalize Review Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1280
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { ticket_id: $('Validate Secure Decision').item.json.ticket_id, expected_response: $('Validate Secure Decision').item.json.expected_response } }}",
+        "options": {}
+      },
+      "id": "71f91bb4-3784-4356-909e-02c7e8f4b791",
+      "name": "Prepare Delivery Invocation",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2688,
+        1984
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "fZ4kMMNmZmo935ML",
+          "cachedResultName": "ResolveIQ - Approved Customer Response Delivery"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "49f4d666-532c-4b22-aa63-d409ea7d9de0",
+      "name": "Send Approved Test Response",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        2912,
+        1984
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.success === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d6a6251c-5bba-4307-a027-57481a9ee016",
+      "name": "Delivery Succeeded?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3136,
+        1984
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Admin API Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Request": {
+      "main": [
+        [
+          {
+            "node": "Is Request Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Request Valid?": {
+      "main": [
+        [
+          {
+            "node": "Route by Action",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Action": {
+      "main": [
+        [
+          {
+            "node": "Read All Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read All Tickets": {
+      "main": [
+        [
+          {
+            "node": "Format Ticket List",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Storage Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Ticket List": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Storage Error": {
+      "main": [
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Ticket": {
+      "main": [
+        [
+          {
+            "node": "Ticket Found?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Storage Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket Found?": {
+      "main": [
+        [
+          {
+            "node": "Is Read-Only (get_ticket)?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Ticket Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Read-Only (get_ticket)?": {
+      "main": [
+        [
+          {
+            "node": "Build Ticket Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Update Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Ticket Response": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Update Row": {
+      "main": [
+        [
+          {
+            "node": "Update Ticket Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Ticket Row": {
+      "main": [
+        [
+          {
+            "node": "Build Ticket Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Storage Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Ticket Not Found": {
+      "main": [
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Secure Review Ticket": {
+      "main": [
+        [
+          {
+            "node": "Prepare Secure Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Secure Review Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Secure Review": {
+      "main": [
+        [
+          {
+            "node": "Record Review Session",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Review Session": {
+      "main": [
+        [
+          {
+            "node": "Send Secure Review Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Secure Review Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Secure Review Email": {
+      "main": [
+        [
+          {
+            "node": "Wait for Secure Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Secure Review Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait for Secure Review": {
+      "main": [
+        [
+          {
+            "node": "Read Secure Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Secure Decision": {
+      "main": [
+        [
+          {
+            "node": "Reload Secure Review Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reload Secure Review Ticket": {
+      "main": [
+        [
+          {
+            "node": "Validate Secure Decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Secure Review Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Secure Decision": {
+      "main": [
+        [
+          {
+            "node": "Record Secure Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Secure Approval": {
+      "main": [
+        [
+          {
+            "node": "Secure Approval Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Secure Review Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Start Secure Review": {
+      "main": [
+        [
+          {
+            "node": "Normalize Review Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called by Intake": {
+      "main": [
+        [
+          {
+            "node": "Normalize Review Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Review Input": {
+      "main": [
+        [
+          {
+            "node": "Load Secure Review Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Secure Approval Valid?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Delivery Invocation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Delivery Invocation": {
+      "main": [
+        [
+          {
+            "node": "Send Approved Test Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Approved Test Response": {
+      "main": [
+        [
+          {
+            "node": "Delivery Succeeded?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Secure Review Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delivery Succeeded?": {
+      "main": [
+        null,
+        [
+          {
+            "node": "Alert Secure Review Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Asia/Dubai",
+    "executionTimeout": 60,
+    "availableInMCP": true
+  },
+  "versionId": "07dffcfd-a08c-4f5b-9644-baef3f3e6e38",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "instanceId": "3b05b47bc243c5d7d8a81cf165f34e51f130194779b1e786aa4d7237f8c4a00f"
+  },
+  "nodeGroups": [
+    {
+      "id": "1c338f9f-5eaf-466d-a7be-a760b6d94733",
+      "name": "Handle admin API request",
+      "nodeIds": [
+        "cb493401-63ed-491f-809f-ad601e8bcc52",
+        "bd80e5c3-2038-478f-9b21-8f9ab72e5d05",
+        "1962b780-9d5a-46d0-8690-040c8a66cfdf",
+        "bade3415-43b3-400b-8552-9a91d5ae8193",
+        "fd99936e-d7f6-4f3e-ae63-411d646c0164",
+        "80a1432b-9d0e-422a-a955-a686a267122e",
+        "5753bef4-4176-41fc-b796-32802dfa9493",
+        "cca3b303-d8f1-4cf6-bfa3-534402bd0da5",
+        "3f6d012c-369f-4452-9a63-e2ab97a1f167",
+        "8d9b6189-1d20-4ce8-acec-cbce8414ee55",
+        "7b3cabb1-e704-4e90-ad2a-15202fd85201",
+        "34cee2b3-2a9c-475e-a191-4b265aed909c",
+        "2865ad85-d549-4315-9e63-23fa34f642ba",
+        "6f5ddf8e-7cf9-47ca-83a7-e93727cc2c5f",
+        "db11cfa9-2b24-4a6b-bc7b-2daab4721e69"
+      ],
+      "description": "POST call in, JSON out: validates the action, reads or updates the Complaints sheet row, and replies with a status code"
+    },
+    {
+      "id": "5c5ec390-d782-4f4b-9975-1fb627d98e9f",
+      "name": "Secure reviewer session",
+      "nodeIds": [
+        "300cf460-3366-4c8c-ada4-22bc86c22332",
+        "2ebff1c7-efc3-4906-8e69-c3657380815d",
+        "e78d6263-84bc-4b55-bcc9-1d830fc15bad",
+        "61a0a080-db32-4c4f-8be1-69fc0e16aaa2",
+        "96925085-eb45-4aa2-b86a-f769755b973d",
+        "17c6d377-1789-48c1-8174-9a48b611a6f9",
+        "d682ba96-40d8-4206-bb6b-50052064fb4e",
+        "e52a59bf-2dfd-4639-8f1c-e861e9e63cfd",
+        "1bf8687b-d869-469c-9dc3-a98c519c723a",
+        "aa7d21e6-a462-40a6-9e66-8cbba4f2dbae",
+        "49f4d666-532c-4b22-aa63-d409ea7d9de0",
+        "7d385f3d-fdd6-4dbc-b0f9-687fc167d179",
+        "71f91bb4-3784-4356-909e-02c7e8f4b791",
+        "d6a6251c-5bba-4307-a027-57481a9ee016"
+      ],
+      "description": "Issue a signed form, validate the decision and handle delivery outcomes."
+    }
+  ],
+  "id": "ZqgQxh6U5xFRfyGM",
+  "tags": []
+}

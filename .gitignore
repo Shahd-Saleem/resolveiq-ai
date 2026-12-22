@@ -1,7 +1,12 @@
-node_modules/
-.next/
-out/
-.env*
+# Environment variables & secrets
+.env
+.env.*
 !.env.example
-*.tsbuildinfo
-npm-debug.log*
+
+# n8n local data & backups
+n8n_data/
+*.sqlite
+
+# OS clutter
+.DS_Store
+Thumbs.db

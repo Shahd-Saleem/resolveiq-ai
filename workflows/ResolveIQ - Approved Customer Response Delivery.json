@@ -1,0 +1,1039 @@
+{
+  "name": "ResolveIQ - Approved Customer Response Delivery",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "resolveiq-send-response",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "f3998990-982e-45e6-8053-0ecbd75d15f8",
+      "name": "Send Response Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        -176,
+        368
+      ],
+      "webhookId": "51494fcb-27be-4562-a97d-2b1b2a571b22",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "OFvVslDRGz0NGFdV",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// The body must be an object with a non-empty ticket_id string.\nconst incoming = $input.first().json;\nconst body = incoming.body || incoming;\nconst raw = body.ticket_id;\nconst ticketId = (raw === undefined || raw === null) ? '' : String(raw).trim();\nif (!ticketId) {\n  return [{ json: { valid: false, status_code: 400, error_code: 'MISSING_TICKET_ID', error_message: 'The \"ticket_id\" field is required.' } }];\n}\nif (ticketId.length > 64) {\n  return [{ json: { valid: false, status_code: 400, error_code: 'INVALID_TICKET_ID', error_message: 'ticket_id is too long.' } }];\n}\nif (typeof body.expected_response !== 'string' || !body.expected_response.trim()) return [{json:{valid:false,status_code:400,error_code:'MISSING_RESPONSE_VERSION',error_message:'The approved response version is required.'}}];\nreturn [{ json: { valid: true, ticket_id: ticketId, expected_response: body.expected_response } }];"
+      },
+      "id": "8de7d612-dfc5-4321-9327-4dd4bacd44ed",
+      "name": "Validate Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        288,
+        784
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0d3ad90c-a774-4741-b74f-33838a7154cd",
+      "name": "Is Request Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        512,
+        784
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "ticket_id",
+              "lookupValue": "={{ $('Validate Request').item.json.ticket_id }}"
+            }
+          ]
+        },
+        "options": {
+          "returnFirstMatch": true
+        }
+      },
+      "id": "9515ab71-f5c1-4355-9164-45846556b696",
+      "name": "Find Ticket",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        736,
+        704
+      ],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.ticket_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eb2cc651-3cd0-42ed-9738-21a8a1fa85be",
+      "name": "Ticket Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        976,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Gate: only an approved, non-empty, not-yet-sent draft may be delivered.\nconst t = $input.first().json;\nconst s = (v) => (v === undefined || v === null ? '' : String(v).trim());\nconst block = (status, code, message) => [{ json: { eligible: false, status_code: status, error_code: code, error_message: message } }];\n\nif (s(t.approval_status) !== 'Approved') {\n  return block(409, 'NOT_APPROVED', 'Delivery blocked: approval_status is \"' + s(t.approval_status) + '\", it must be \"Approved\".');\n}\nif (!s(t.approved_by) || !s(t.approved_at)) {\n  return block(409, 'APPROVAL_METADATA_MISSING', 'Delivery blocked: approved_by and approved_at must both be populated.');\n}\nif (!s(t.draft_customer_response)) {\n  return block(422, 'EMPTY_RESPONSE', 'Delivery blocked: draft_customer_response is empty.');\n}\nif (!s(t.approved_response) || String(t.approved_response) !== String(t.draft_customer_response) || String(t.draft_customer_response) !== $('Validate Request').first().json.expected_response) return block(409, 'STALE_RESPONSE', 'The response changed after approval; delivery is blocked.');\nif (s(t.response_sent_at)) {\n  return block(409, 'ALREADY_SENT', 'Delivery blocked: a response was already sent at ' + s(t.response_sent_at) + '.');\n}\nreturn [{ json: {\n  eligible: true,\n  ticket_id: s(t.ticket_id),\n  subject: s(t.subject),\n  draft_customer_response: t.draft_customer_response,\n} }];"
+      },
+      "id": "4f2782d1-9b50-4c11-a926-6822b629ca9d",
+      "name": "Check Delivery Eligibility",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.eligible }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7e817357-d0c5-43b9-a285-19e25c23f904",
+      "name": "Is Delivery Allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1408,
+        544
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "tm1",
+              "name": "test_mode",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "tm2",
+              "name": "delivered_to",
+              "value": "shahdsaleem2004@gmail.com",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "9cb7872d-020f-43b8-8481-5ad1f1f0ced9",
+      "name": "Apply Test Mode Recipient",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1632,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.delivered_to }}",
+        "subject": "={{ \"[TEST] Ticket \" + $json.ticket_id + (($json.subject) ? \" - \" + $json.subject : \"\") }}",
+        "message": "={{ (() => { const t=$('Find Ticket').first().json; const response=String($json.draft_customer_response ?? ''); const esc=v=>String(v ?? '').replace(/[&<>\"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',\"'\":'&#39;'}[c])); const name=String(t.customer_name||'').trim(); const isArabic=/[\\u0600-\\u06ff]/.test(response); const hasGreeting=/^\\s*(dear\\b|hello\\b|hi\\b|greetings\\b|مرحب|أهلا|اهلا|عزيز|السيد|السيدة|تحية)/i.test(response); const greeting=hasGreeting?'':'<p style=\"margin:0 0 16px\">'+(isArabic?'مرحباً':'Hello')+(name?' '+esc(name):'')+(isArabic?'،':',')+'</p>'; const body=esc(response).replace(/\\r\\n?|\\n/g,'<br>'); const order=t.order_id?'<tr><td style=\"padding:5px 0;color:#53686a\">Order</td><td style=\"padding:5px 0;color:#142D30\">'+esc(t.order_id)+'</td></tr>':''; return '<!doctype html><html><body style=\"margin:0;padding:0;background:#f3f6f5;font-family:Arial,sans-serif;color:#142D30\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"background:#f3f6f5\"><tr><td align=\"center\" style=\"padding:24px 12px\"><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"max-width:620px;background:#fff;border:1px solid #dce7e4\"><tr><td style=\"padding:22px 28px;background:#142D30;color:#fff;font-size:20px;font-weight:bold\">Alto Retail <span style=\"color:#7ed1c5\">|</span> Customer Care</td></tr><tr><td style=\"height:4px;background:#147D73\"></td></tr><tr><td dir=\"auto\" style=\"padding:28px;font-size:15px;line-height:1.6\">'+greeting+'<div dir=\"auto\">'+body+'</div><table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" width=\"100%\" style=\"margin-top:24px;padding-top:12px;border-top:1px solid #dce7e4;font-size:13px\"><tr><td width=\"90\" style=\"padding:5px 0;color:#53686a\">Ticket</td><td style=\"padding:5px 0;color:#142D30\">'+esc(t.ticket_id)+'</td></tr>'+order+'</table></td></tr><tr><td style=\"padding:18px 28px;background:#f7faf9;border-top:1px solid #dce7e4;color:#53686a;font-size:12px\">Alto Retail &nbsp;|&nbsp; Customer Care</td></tr></table></td></tr></table></body></html>'; })() }}",
+        "options": {
+          "appendAttribution": false,
+          "senderName": "Customer Care Team"
+        }
+      },
+      "id": "4766957d-a4aa-4b9f-8e16-594df8e469df",
+      "name": "Send Test Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1856,
+        464
+      ],
+      "webhookId": "ac39e219-b91e-4727-94cc-4e809d84ea7d",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "zkfp2KQGQ2lrmdWh",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ Object.assign({ ticket_id: $('Validate Request').item.json.ticket_id, approval_status: 'Approved', response_sent_at: new Date().toISOString() }, $('Find Ticket').item.json.first_response_at ? {} : { first_response_at: new Date().toISOString() }) }}",
+        "options": {}
+      },
+      "id": "5e8d9bc5-e91d-4e7b-9d2d-d169f9bcc95c",
+      "name": "Prepare Delivery Record",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2080,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ticket_id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "ad475d3c-d93e-43bd-a231-492892cf8c89",
+      "name": "Record Delivery in Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2304,
+        368
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { success: true, ticket_id: $json.ticket_id, test_mode: true, delivered_to: $('Apply Test Mode Recipient').item.json.delivered_to, email_message_id: $('Send Test Email').item.json.id, response_sent_at: $json.response_sent_at, first_response_at: $('Prepare Delivery Record').item.json.first_response_at || $('Find Ticket').item.json.first_response_at } }}",
+        "options": {}
+      },
+      "id": "68bf420a-81a7-4f3d-82ad-e9945253c92d",
+      "name": "Build Success Response",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2528,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "2711f11c-cfca-4481-af87-41c236a351f8",
+      "name": "Respond Success",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2784,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ef1",
+              "name": "status_code",
+              "value": 502,
+              "type": "number"
+            },
+            {
+              "id": "ef2",
+              "name": "error_code",
+              "value": "DELIVERY_UNCERTAIN",
+              "type": "string"
+            },
+            {
+              "id": "ef3",
+              "name": "error_message",
+              "value": "Gmail delivery may have occurred. The ticket remains on delivery hold. Do not retry; reconcile manually.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "42097663-4a5d-4a85-b80d-cfceb819b398",
+      "name": "Mark Email Failed",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2528,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { success: false, error: { code: $json.error_code, message: $json.error_message } } }}",
+        "options": {
+          "responseCode": "={{ $json.status_code }}"
+        }
+      },
+      "id": "761e259f-088c-4863-b529-d29f541debe0",
+      "name": "Respond Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2752,
+        880
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ps1",
+              "name": "status_code",
+              "value": 500,
+              "type": "number"
+            },
+            {
+              "id": "ps2",
+              "name": "error_code",
+              "value": "EMAIL_SENT_BUT_NOT_RECORDED",
+              "type": "string"
+            },
+            {
+              "id": "ps3",
+              "name": "error_message",
+              "value": "WARNING: the email may already have been sent, but response_sent_at could not be saved. Do NOT retry automatically; check the mailbox and update the sheet manually.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3254468d-a227-4857-9280-3e746db58bf2",
+      "name": "Mark Sent But Not Recorded",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2528,
+        464
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "nf1",
+              "name": "status_code",
+              "value": 404,
+              "type": "number"
+            },
+            {
+              "id": "nf2",
+              "name": "error_code",
+              "value": "TICKET_NOT_FOUND",
+              "type": "string"
+            },
+            {
+              "id": "nf3",
+              "name": "error_message",
+              "value": "={{ 'No ticket found with ticket_id ' + $('Validate Request').item.json.ticket_id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "676abe4e-2d0c-4219-92e7-37df6ee86625",
+      "name": "Mark Ticket Not Found",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2544,
+        896
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "se1",
+              "name": "status_code",
+              "value": 500,
+              "type": "number"
+            },
+            {
+              "id": "se2",
+              "name": "error_code",
+              "value": "STORAGE_ERROR",
+              "type": "string"
+            },
+            {
+              "id": "se3",
+              "name": "error_message",
+              "value": "The ticket database could not be read. No email was sent.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7db14483-9e48-420d-bea4-eee300df7f66",
+      "name": "Mark Storage Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        2544,
+        1232
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "={{ { ticket_id: $json.ticket_id, approval_status: 'Delivery In Progress' } }}",
+        "options": {}
+      },
+      "id": "f1bd4ea3-c90a-402c-adf7-3279b444c13f",
+      "name": "Prepare Delivery Hold",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1760,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ticket_id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "139612d8-903f-423b-b8ea-a93b4a6c445a",
+      "name": "Persist Delivery Hold",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1968,
+        656
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: $('Apply Test Mode Recipient').item.json };"
+      },
+      "id": "96aa5a7a-353d-4eee-9d59-f7e10f22c757",
+      "name": "Restore Approved Delivery",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2176,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "5e295626-2f99-40ef-8814-5187a18656d8",
+      "name": "Called for Approved Delivery",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -144,
+        576
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Send Response Webhook').isExecuted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "192199d7-ecde-4bb0-ac17-73f5c3744109",
+      "name": "Route Delivery Success",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2528,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Send Response Webhook').isExecuted }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d138eaa3-7052-4195-9e56-bcf405047903",
+      "name": "Route Delivery Error",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2544,
+        1104
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: $json };"
+      },
+      "id": "13457b1b-a7be-43e3-b02f-c2b15a4fc908",
+      "name": "Return Delivery Success",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2784,
+        176
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return { json: { success: false, status_code: $json.status_code || 500, error: { code: $json.error_code || 'UNKNOWN_ERROR', message: $json.error_message || 'Delivery failed; reconcile manually before retrying.' } } };"
+      },
+      "id": "d167be5b-4f91-471f-b5aa-23302b67fcd2",
+      "name": "Return Delivery Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2784,
+        1152
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Send Response Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Request": {
+      "main": [
+        [
+          {
+            "node": "Is Request Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Request Valid?": {
+      "main": [
+        [
+          {
+            "node": "Find Ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Route Delivery Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Ticket": {
+      "main": [
+        [
+          {
+            "node": "Ticket Found?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Storage Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket Found?": {
+      "main": [
+        [
+          {
+            "node": "Check Delivery Eligibility",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Ticket Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Delivery Eligibility": {
+      "main": [
+        [
+          {
+            "node": "Is Delivery Allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Delivery Allowed?": {
+      "main": [
+        [
+          {
+            "node": "Apply Test Mode Recipient",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Route Delivery Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Test Email": {
+      "main": [
+        [
+          {
+            "node": "Prepare Delivery Record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Email Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Delivery Record": {
+      "main": [
+        [
+          {
+            "node": "Record Delivery in Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record Delivery in Sheet": {
+      "main": [
+        [
+          {
+            "node": "Build Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Sent But Not Recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Test Mode Recipient": {
+      "main": [
+        [
+          {
+            "node": "Prepare Delivery Hold",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Delivery Hold": {
+      "main": [
+        [
+          {
+            "node": "Persist Delivery Hold",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Persist Delivery Hold": {
+      "main": [
+        [
+          {
+            "node": "Restore Approved Delivery",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark Storage Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore Approved Delivery": {
+      "main": [
+        [
+          {
+            "node": "Send Test Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Called for Approved Delivery": {
+      "main": [
+        [
+          {
+            "node": "Validate Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Success Response": {
+      "main": [
+        [
+          {
+            "node": "Route Delivery Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Delivery Success": {
+      "main": [
+        [
+          {
+            "node": "Respond Success",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Delivery Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Email Failed": {
+      "main": [
+        [
+          {
+            "node": "Route Delivery Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Sent But Not Recorded": {
+      "main": [
+        [
+          {
+            "node": "Route Delivery Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Ticket Not Found": {
+      "main": [
+        [
+          {
+            "node": "Route Delivery Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Storage Error": {
+      "main": [
+        [
+          {
+            "node": "Route Delivery Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Delivery Error": {
+      "main": [
+        [
+          {
+            "node": "Respond Error",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return Delivery Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "timezone": "Asia/Dubai",
+    "executionTimeout": 60,
+    "availableInMCP": true
+  },
+  "versionId": "cac952f4-5bc7-4bd6-8a42-32193105be3a",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "instanceId": "3b05b47bc243c5d7d8a81cf165f34e51f130194779b1e786aa4d7237f8c4a00f"
+  },
+  "nodeGroups": [
+    {
+      "id": "2058fd86-5447-4f7b-9b9d-287d68925f7c",
+      "name": "Deliver approved response",
+      "nodeIds": [
+        "8de7d612-dfc5-4321-9327-4dd4bacd44ed",
+        "0d3ad90c-a774-4741-b74f-33838a7154cd",
+        "9515ab71-f5c1-4355-9164-45846556b696",
+        "eb2cc651-3cd0-42ed-9738-21a8a1fa85be",
+        "4f2782d1-9b50-4c11-a926-6822b629ca9d",
+        "7e817357-d0c5-43b9-a285-19e25c23f904",
+        "9cb7872d-020f-43b8-8481-5ad1f1f0ced9",
+        "4766957d-a4aa-4b9f-8e16-594df8e469df",
+        "5e8d9bc5-e91d-4e7b-9d2d-d169f9bcc95c",
+        "ad475d3c-d93e-43bd-a231-492892cf8c89",
+        "68bf420a-81a7-4f3d-82ad-e9945253c92d",
+        "2711f11c-cfca-4481-af87-41c236a351f8",
+        "676abe4e-2d0c-4219-92e7-37df6ee86625",
+        "7db14483-9e48-420d-bea4-eee300df7f66",
+        "42097663-4a5d-4a85-b80d-cfceb819b398",
+        "3254468d-a227-4857-9280-3e746db58bf2",
+        "761e259f-088c-4863-b529-d29f541debe0",
+        "f1bd4ea3-c90a-402c-adf7-3279b444c13f",
+        "139612d8-903f-423b-b8ea-a93b4a6c445a",
+        "96aa5a7a-353d-4eee-9d59-f7e10f22c757",
+        "192199d7-ecde-4bb0-ac17-73f5c3744109",
+        "d138eaa3-7052-4195-9e56-bcf405047903",
+        "13457b1b-a7be-43e3-b02f-c2b15a4fc908",
+        "d167be5b-4f91-471f-b5aa-23302b67fcd2"
+      ],
+      "description": "Validate approved text, safely deliver to the test inbox and return the result."
+    }
+  ],
+  "id": "fZ4kMMNmZmo935ML",
+  "tags": []
+}

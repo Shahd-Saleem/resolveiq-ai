@@ -1,0 +1,431 @@
+{
+  "name": "ResolveIQ - SLA Monitoring & Escalation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "fea213a7-9b4d-423d-a0a6-5b9acfaa5796",
+      "name": "Manual Test Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "options": {}
+      },
+      "id": "0a094f36-2aa7-4700-9b37-a2dc5e00de31",
+      "name": "Read Complaints from Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        224,
+        96
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Google Sheets read failed after retries. Build a short alert for the owner.\nconst err = $input.first().json.error || $input.first().json;\nconst detail = String(err.message || err.description || JSON.stringify(err)).slice(0, 500);\nconst safe = detail.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nreturn [{ json: {\n  status: 'SHEETS_READ_FAILED',\n  alert_subject: '[ResolveIQ] SLA monitor could not read the Complaints sheet',\n  alert_html: '<p>The SLA monitoring run could not read the Complaints sheet, so no SLA check was made.</p><p>Error: ' + safe + '</p><p>Time (UTC): ' + new Date().toISOString() + '</p>',\n  failed_at_utc: new Date().toISOString()\n} }];"
+      },
+      "id": "2adcbf49-8b71-4cb7-b5ba-d415421dc2d5",
+      "name": "Describe Sheets Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "shahdsaleem5722@gmail.com",
+        "subject": "={{ $json.alert_subject }}",
+        "message": "={{ $json.alert_html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "708ac0c8-88ed-4432-93b4-571a28fb004b",
+      "name": "Email Sheets Failure Alert to Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        320
+      ],
+      "webhookId": "7924495b-1658-4dec-b5ac-d56759841748",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "zkfp2KQGQ2lrmdWh",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "6aaf4c2d-2ec8-47eb-ae37-0fd8d2636a79",
+      "name": "Every 30 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        192
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const now=Date.now(), iso=new Date(now).toISOString(), lead={Critical:1,High:2,Medium:6,Low:12}, events=[];\nconst esc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\"/g,'&quot;').replace(/'/g,'&#39;');\nfor(const {json:r} of $input.all()){\n if(!r.ticket_id || r.first_response_at || r.response_sent_at || r.resolved_at || ['resolved','closed'].includes(String(r.ticket_status||'').toLowerCase())) continue;\n const deadline=Date.parse(r.sla_deadline_utc), expires=Date.parse(r.approval_expires_at), priority=String(r.priority||'');\n if(!Number.isFinite(deadline)) continue;\n const pending=String(r.approval_status||'')==='Pending Approval' && Number.isFinite(expires) && now<expires;\n let kind='';\n if(now>=deadline && !r.sla_escalation_sent_at) kind='SLA breached';\n else if(now<deadline && pending && lead[priority] && deadline-now<=lead[priority]*3600000 && !r.approval_reminder_sent_at) kind='Approval reminder';\n if(!kind) continue;\n events.push({ticket_id:String(r.ticket_id),kind,priority,subject:String(r.subject||''),deadline:new Date(deadline).toISOString(),expiry:Number.isFinite(expires)?new Date(expires).toISOString():'Not available',marker:kind==='SLA breached'?'sla_escalation_sent_at':'approval_reminder_sent_at'});\n}\nevents.sort((a,b)=>a.deadline.localeCompare(b.deadline));\nlet rows=events.map(e=>'<tr><td style=\"padding:9px;border-bottom:1px solid #dbe5e3\">'+esc(e.kind)+'</td><td style=\"padding:9px;border-bottom:1px solid #dbe5e3\">'+esc(e.ticket_id)+'</td><td style=\"padding:9px;border-bottom:1px solid #dbe5e3\">'+esc(e.priority)+'</td><td style=\"padding:9px;border-bottom:1px solid #dbe5e3\">'+esc(e.subject)+'</td><td style=\"padding:9px;border-bottom:1px solid #dbe5e3\">'+esc(e.deadline)+'</td><td style=\"padding:9px;border-bottom:1px solid #dbe5e3\">'+esc(e.expiry)+'</td></tr>').join('');\nconst html='<div style=\"font-family:Arial,sans-serif;color:#142d30\"><div style=\"background:#142d30;color:white;padding:20px;border-bottom:5px solid #147d73\"><b>ALTO RETAIL / RESOLVEIQ</b><h2>SLA and review alerts</h2></div><p>Times are UTC. Review requests expire after 48 hours. Use the original approval email to review a pending response.</p><table style=\"border-collapse:collapse;width:100%;font-size:13px\"><tr><th align=\"left\">Alert</th><th align=\"left\">Ticket</th><th align=\"left\">Priority</th><th align=\"left\">Subject</th><th align=\"left\">SLA deadline</th><th align=\"left\">Review expiry</th></tr>'+rows+'</table></div>';\nreturn [{json:{actionable_count:events.length,events,report_subject:'[ResolveIQ] '+events.length+' SLA / review alert(s)',report_html:html,generated_at_utc:iso}}];"
+      },
+      "id": "87b286a0-5878-426d-afbc-2942bc24e28f",
+      "name": "Classify SLA Status & Build Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        496,
+        128
+      ],
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.actionable_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              },
+              "id": "32e010df-109d-4b93-bb7e-092726598651"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3460d668-18f1-4265-a5cb-0f53798ce063",
+      "name": "Any Actionable Complaints?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        720,
+        128
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "shahdsaleem5722@gmail.com",
+        "subject": "={{ $json.report_subject }}",
+        "message": "={{ $json.report_html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "290335c8-10b8-4bcb-8bd2-2e29d652212b",
+      "name": "Email SLA Report to Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        976,
+        0
+      ],
+      "webhookId": "4effb012-ec8e-48f5-a14a-d20cf6d2ac39",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "zkfp2KQGQ2lrmdWh",
+          "name": "Gmail account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Gmail send failed. Surface a structured failure record in the execution output.\nconst err = $input.first().json.error || $input.first().json;\nreturn [{ json: {\n  status: 'REPORT_EMAIL_FAILED',\n  message: 'The SLA alert or its sheet markers could not be recorded. Check the mailbox and sheet before retrying; a duplicate alert is possible.',\n  detail: String(err.message || err.description || JSON.stringify(err)).slice(0, 500),\n  failed_at_utc: new Date().toISOString()\n} }];"
+      },
+      "id": "94b53c68-3d34-4f4d-8c15-7d2732284dc2",
+      "name": "Record Report Email Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1632,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const report=$('Classify SLA Status & Build Report').first().json; const now=new Date().toISOString(); return report.events.map(e=>({json:{ticket_id:e.ticket_id,[e.marker]:now}}));"
+      },
+      "id": "117d60d5-3336-415e-8fe3-13fb6d8a424a",
+      "name": "Prepare SLA Notification Markers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1184,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q3y1guFwlcMSL652exsRxSZA_8DWGiEipLP8RYMMCZ4",
+          "cachedResultName": "ResolveIQ Database"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gid=0",
+          "cachedResultName": "Complaints"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [
+            "ticket_id"
+          ],
+          "schema": []
+        },
+        "options": {
+          "cellFormat": "RAW",
+          "handlingExtraData": "ignoreIt"
+        }
+      },
+      "id": "8726a9b1-bbf5-4ba8-851b-bbd48a641429",
+      "name": "Record SLA Notifications",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1376,
+        144
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "R77U2a1fLZ3lWLy1",
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "content": "## Reminder timing and duplicates\nThe monitor runs every 30 minutes. Alerts use the stored UTC SLA deadline, including weekend adjustments. Sheets markers suppress later repeats; overlapping runs or a send that succeeds before a marker write fails may duplicate an alert. Expired approvals receive no reminder but unanswered tickets still escalate.",
+        "height": 240,
+        "width": 560,
+        "color": 5
+      },
+      "id": "16ef0434-8a1f-49d2-89e9-f507542b8c94",
+      "name": "Note: SLA alert timing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        528,
+        -400
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Manual Test Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Complaints from Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Complaints from Sheet": {
+      "main": [
+        [
+          {
+            "node": "Classify SLA Status & Build Report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe Sheets Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe Sheets Failure": {
+      "main": [
+        [
+          {
+            "node": "Email Sheets Failure Alert to Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every 30 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Read Complaints from Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify SLA Status & Build Report": {
+      "main": [
+        [
+          {
+            "node": "Any Actionable Complaints?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Actionable Complaints?": {
+      "main": [
+        [
+          {
+            "node": "Email SLA Report to Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email SLA Report to Owner": {
+      "main": [
+        [
+          {
+            "node": "Prepare SLA Notification Markers",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Record Report Email Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare SLA Notification Markers": {
+      "main": [
+        [
+          {
+            "node": "Record SLA Notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record SLA Notifications": {
+      "main": [
+        null,
+        [
+          {
+            "node": "Record Report Email Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "b9298138-46a5-4180-a768-23f0236d81e6",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "instanceId": "3b05b47bc243c5d7d8a81cf165f34e51f130194779b1e786aa4d7237f8c4a00f"
+  },
+  "nodeGroups": [
+    {
+      "id": "d6e3377f-9916-4c2f-9b9a-53a2d2f423ff",
+      "name": "Assess SLA status",
+      "nodeIds": [
+        "87b286a0-5878-426d-afbc-2942bc24e28f",
+        "3460d668-18f1-4265-a5cb-0f53798ce063"
+      ],
+      "description": "Reads every complaint, compares UTC now to each SLA deadline and builds one report; empty runs stop silently"
+    },
+    {
+      "id": "daac94f6-e23a-4591-8e2a-39a471d5532c",
+      "name": "Handle sheet failure",
+      "nodeIds": [
+        "2adcbf49-8b71-4cb7-b5ba-d415421dc2d5",
+        "708ac0c8-88ed-4432-93b4-571a28fb004b"
+      ],
+      "description": "If the sheet cannot be read, the owner gets a failure alert instead of a silent miss"
+    },
+    {
+      "id": "83bb0b13-c106-413d-b826-77947913fab8",
+      "name": "Send SLA alert",
+      "nodeIds": [
+        "290335c8-10b8-4bcb-8bd2-2e29d652212b",
+        "117d60d5-3336-415e-8fe3-13fb6d8a424a",
+        "8726a9b1-bbf5-4ba8-851b-bbd48a641429",
+        "94b53c68-3d34-4f4d-8c15-7d2732284dc2"
+      ],
+      "description": "Send a consolidated alert and record reminder or escalation markers."
+    }
+  ],
+  "id": "h5r2abVZgF9TjrGO",
+  "tags": []
+}
